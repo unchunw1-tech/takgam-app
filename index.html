@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1f3a5f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="탁감견적">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>탁감견적 · 구분건물</title>
+<style>
+:root{--ink:#1b2430;--sub:#5b6675;--line:#d9dee5;--bg:#f4f6f9;--card:#fff;--pri:#1f3a5f;--pri2:#2e5a8f;--warn:#b3261e;--ok:#1e7a46;--hl:#fff7d6}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;-webkit-text-size-adjust:100%}
+header{position:sticky;top:0;z-index:5;background:var(--pri);color:#fff;padding:calc(env(safe-area-inset-top) + 10px) 14px 0}
+header h1{margin:0 0 8px;font-size:17px;font-weight:700;display:flex;justify-content:space-between;align-items:center}
+header h1 button{background:none;border:0;color:#fff;font-size:20px;padding:2px 6px}
+nav{display:flex;gap:2px}
+nav button{flex:1;background:none;border:0;color:#c9d6e8;padding:9px 0 10px;font-size:14px;font-weight:600;border-bottom:3px solid transparent}
+nav button.on{color:#fff;border-bottom-color:#ffd65a}
+main{padding:12px 12px calc(env(safe-area-inset-bottom) + 90px);max-width:720px;margin:0 auto}
+section{display:none}section.on{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
+.card h2{font-size:15px;margin:0 0 10px;color:var(--pri)}
+label{display:block;font-size:12.5px;color:var(--sub);margin:8px 0 3px}
+input,select,textarea{width:100%;font:inherit;font-size:16px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+input:focus,select:focus{outline:2px solid var(--pri2);border-color:transparent}
+.row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
+.btn{display:block;width:100%;padding:12px;border:0;border-radius:10px;background:var(--pri);color:#fff;font:inherit;font-weight:700;font-size:15.5px;margin-top:10px}
+.btn.sub{background:#e7ecf3;color:var(--pri)}
+.btn:disabled{opacity:.5}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.chip{padding:6px 11px;border-radius:999px;border:1px solid var(--line);background:#fff;font-size:13.5px;color:var(--ink)}
+.chip.on{background:var(--pri);border-color:var(--pri);color:#fff}
+.kv{display:grid;grid-template-columns:96px 1fr;gap:4px 10px;font-size:14px}
+.kv div:nth-child(odd){color:var(--sub)}
+.muted{color:var(--sub);font-size:12.5px}
+.err{color:var(--warn);font-size:13.5px;white-space:pre-wrap;margin-top:8px}
+.okmsg{color:var(--ok);font-size:13.5px;margin-top:8px}
+.prog{font-size:13px;color:var(--pri2);margin-top:8px;min-height:1em}
+.unit{border-top:1px dashed var(--line);padding-top:8px;margin-top:8px}
+.unit:first-of-type{border-top:0;margin-top:0;padding-top:0}
+.case{display:grid;grid-template-columns:30px 1fr auto;gap:2px 8px;align-items:center;padding:9px 4px;border-bottom:1px solid var(--line);font-size:13.5px}
+.case:last-child{border-bottom:0}
+.case .no{font-weight:700;color:var(--pri);text-align:center}
+.case .no.off{color:#b8c0cb;font-weight:400}
+.case .r{text-align:right;font-variant-numeric:tabular-nums}
+.case .big{font-weight:700}
+.case.sel{background:var(--hl)}
+.num{font-variant-numeric:tabular-nums}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{border:1px solid #c7cdd6;padding:5px 4px;text-align:center}
+th{background:#eef1f5;font-weight:600}
+.fac{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px}
+.res{display:flex;justify-content:space-between;align-items:baseline;margin-top:8px;font-size:14px}
+.res b{font-size:17px}
+#sheetWrap{overflow:hidden;position:relative}
+#sheet{width:700px;transform-origin:0 0;background:#fff;color:#111;padding:34px 30px;border:1px solid var(--line);font-family:"Malgun Gothic","Apple SD Gothic Neo",sans-serif}
+#sheet.cap-mode{transform:none!important}
+#sheet h3{text-align:center;font-size:20px;letter-spacing:6px;margin:0 0 14px}
+#sheet .cap{font-weight:700;margin:14px 0 4px;font-size:13.5px}
+#sheet table{font-size:12px}
+#sheet td.l{text-align:left}
+#sheet td.r{text-align:right}
+#sheet .foot{margin-top:16px;font-size:11.5px;color:#333;text-align:right}
+.sticky{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:8px 12px calc(env(safe-area-inset-bottom) + 8px);display:flex;gap:8px;z-index:4}
+.sticky .btn{margin:0}
+details summary{cursor:pointer;color:var(--pri2);font-size:13.5px;margin-top:6px}
+pre{white-space:pre-wrap;font-size:11.5px;background:#f6f7f9;padding:8px;border-radius:6px;max-height:300px;overflow:auto}
+</style>
+</head>
+<body>
+<header>
+  <h1><span>탁감견적 · 구분건물</span><button id="btnSettings" aria-label="설정">⚙</button></h1>
+  <nav id="tabs">
+    <button data-t="t1" class="on">① 대상</button><button data-t="t2">② 사례</button><button data-t="t3">③ 산출</button><button data-t="t4">④ 견적</button>
+  </nav>
+</header>
+<main>
+  <!-- ① 대상 -->
+  <section id="t1" class="on">
+    <div class="card">
+      <h2>대상 물건</h2>
+      <label for="addr">지번주소 (시군구 읍면동 지번)</label>
+      <input id="addr" placeholder="예) 서초구 우면동 753" autocomplete="off">
+      <div class="row">
+        <div><label for="dong">동</label><input id="dong" placeholder="106동 (없으면 비움)"></div>
+        <div><label for="ho">호수 (여러 호는 쉼표)</label><input id="ho" placeholder="1804, 1805" inputmode="text"></div>
+      </div>
+      <label for="base">기준시점</label>
+      <input id="base" type="date">
+      <button class="btn" id="btnBld">대장 자동입력</button>
+      <div class="prog" id="progBld"></div>
+      <div class="err" id="errBld"></div>
+    </div>
+    <div class="card" id="bldCard" hidden>
+      <h2>건물 개요</h2>
+      <div class="kv" id="bldKv"></div>
+    </div>
+    <div class="card" id="unitCard" hidden>
+      <h2>물건 내역</h2>
+      <div id="unitList"></div>
+      <p class="muted">공용면적은 주거공용(벽체·계단실·승강기·홀 등)만 넣었습니다. 지하주차장 등 기타공용은 제외했습니다.</p>
+    </div>
+  </section>
+
+  <!-- ② 사례 -->
+  <section id="t2">
+    <div class="card">
+      <h2>실거래 사례 조건</h2>
+      <div class="muted">같은 단지(법정동+지번), 기준시점 이전, 해제거래 제외. 시점수정 단가가 낮은 순.</div>
+      <label>조회 기간</label>
+      <div class="chips" id="chipYrs"><button class="chip" data-v="1">1년 이내</button><button class="chip" data-v="2">2년 이내</button><button class="chip" data-v="3">3년 이내</button></div>
+      <label>전유면적 범위</label>
+      <div class="chips" id="chipPct"><button class="chip" data-v="10">±10%</button><button class="chip" data-v="20">±20%</button><button class="chip" data-v="30">±30%</button></div>
+      <button class="btn" id="btnCases">실거래 사례 가져오기</button>
+      <div class="prog" id="progCases"></div>
+      <div class="err" id="errCases"></div>
+      <div class="muted" id="caseSummary"></div>
+    </div>
+    <div class="card" id="caseCard" hidden>
+      <h2>사례 목록 <span class="muted">(기호 1~5가 산출에 쓰임 · 눌러서 기호 지정/해제)</span></h2>
+      <div id="caseList"></div>
+    </div>
+    <div class="card">
+      <h2>사례 직접 추가</h2>
+      <div class="row">
+        <div><label for="mDate">거래일</label><input id="mDate" type="date"></div>
+        <div><label for="mArea">전용면적(㎡)</label><input id="mArea" inputmode="decimal"></div>
+      </div>
+      <div class="row">
+        <div><label for="mAmt">거래금액(만원)</label><input id="mAmt" inputmode="numeric"></div>
+        <div><label for="mF">시점수정치</label><input id="mF" inputmode="decimal" value="1.00000"></div>
+      </div>
+      <label for="mName">내역 (단지·동·층)</label><input id="mName" placeholder="예) 서초호반써밋 105동 24층">
+      <button class="btn sub" id="btnAddCase">사례 추가</button>
+    </div>
+  </section>
+
+  <!-- ③ 산출 -->
+  <section id="t3">
+    <div id="calcList"></div>
+    <div class="card" id="calcEmpty"><div class="muted">① 대상에서 대장 자동입력, ② 사례에서 실거래 사례를 먼저 가져오세요.</div></div>
+  </section>
+
+  <!-- ④ 견적 -->
+  <section id="t4">
+    <div class="card">
+      <h2>수수료 조건</h2>
+      <div class="row">
+        <div><label for="rate">할인/할증률</label><input id="rate" inputmode="decimal" value="1.0"></div>
+        <div><label for="extra">기타실비(원)</label><input id="extra" inputmode="numeric" value="0"></div>
+      </div>
+      <div class="chips" id="chipRate"><button class="chip" data-v="0.8">0.8</button><button class="chip" data-v="0.9">0.9</button><button class="chip" data-v="1.0">1.0</button><button class="chip" data-v="1.1">1.1</button><button class="chip" data-v="1.2">1.2</button></div>
+      <label for="region">여비 지역 (시·군 이름)</label>
+      <input id="region" placeholder="예) 용인시, 천안시, 강원도 고성군" list="regionList" autocomplete="off">
+      <datalist id="regionList"></datalist>
+      <div class="muted" id="regionHit"></div>
+      <label for="sise">추정시가 문구 (비우면 빈칸)</label>
+      <input id="sise" placeholder="예) 약 22.8억원">
+    </div>
+    <div class="card" style="padding:8px">
+      <div id="sheetWrap"><div id="sheet"></div></div>
+    </div>
+  </section>
+
+  <!-- 설정 -->
+  <section id="tS">
+    <div class="card">
+      <h2>설정</h2>
+      <label for="sProxy">중계 서버 주소 (Cloudflare Workers)</label>
+      <input id="sProxy" placeholder="https://takgam-proxy.○○○.workers.dev" autocomplete="off" autocapitalize="off">
+      <label for="sToken">접속 암호 (중계 서버에 APP_TOKEN 을 넣었을 때만)</label>
+      <input id="sToken" type="password" autocomplete="off">
+      <label for="sOffice">견적서 하단 문구 (사무소명 등)</label>
+      <input id="sOffice" placeholder="예) 감정평가법인 ○○ 전남지사">
+      <button class="btn" id="btnSave">저장</button>
+      <button class="btn sub" id="btnPing">연결 시험</button>
+      <div class="prog" id="pingMsg"></div>
+    </div>
+    <div class="card">
+      <h2>작업</h2>
+      <button class="btn sub" id="btnNew">새 건 시작 (입력값 지우기)</button>
+      <details><summary>API 기록 보기</summary><pre id="logView"></pre></details>
+    </div>
+    <button class="btn" id="btnBack">돌아가기</button>
+  </section>
+</main>
+<div class="sticky" id="sticky" hidden>
+  <button class="btn sub" id="btnShare">이미지 공유</button>
+  <button class="btn" id="btnSaveImg">이미지 저장</button>
+</div>
+<script src="travel.js"></script>
+<script src="calc.js"></script>
+<script src="api.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
