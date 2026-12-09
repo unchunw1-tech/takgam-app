@@ -56,6 +56,17 @@
   const paintRate = chips('chipRate', 'rate', () => { $('rate').value = S.rate; renderSheet(); });
   $('rate').addEventListener('input', paintRate);
 
+  // ---------- 네이버지도 열기 ----------
+  // 대장 조회로 찾은 전체 지번주소가 있으면 그걸, 없으면 입력한 지번을 검색어로 쓴다.
+  $('btnMap').onclick = () => {
+    const typed = S.addr.trim();
+    const full = S.bld && S.bld.addrFull ? String(S.bld.addrFull).trim() : '';
+    const q = full || typed;
+    if (!q) { $('errBld').textContent = '지번주소를 먼저 입력하세요.'; $('addr').focus(); return; }
+    $('errBld').textContent = '';
+    window.open('https://map.naver.com/p/search/' + encodeURIComponent(q), '_blank', 'noopener');
+  };
+
   // ---------- ① 대장 ----------
   function renderBld() {
     const b = S.bld;
