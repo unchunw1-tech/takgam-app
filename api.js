@@ -257,6 +257,7 @@
           list.push({
             date: C.fmtDate(d, '-'), dong: tx(it, 'aptDong'), floor: tx(it, 'floor'), area: a, amt, unit, f, adj: C.round(unit * f, 0),
             name: (C.aptName(tx(it, 'aptNm')) + ' ' + (tx(it, 'aptDong') ? tx(it, 'aptDong') + '동 ' : '') + tx(it, 'floor') + '층').trim(),
+            rgst: C.rgstDate(tx(it, 'rgstDate')),   // 등기일자. '' 이면 미등기
             idxT: tp ? tp.v : null, idxB: bp ? bp.v : null,
             note: tp ? indexNote(regionLabel, d, baseDt, tp, bp, f) : '',
           });
