@@ -81,6 +81,13 @@
   C.ym = (d) => d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0');
   C.ymText = (s) => s.slice(0, 4) + '년' + s.slice(4) + '월';
   C.prevYm = (d) => C.ym(new Date(d.getFullYear(), d.getMonth() - 1, 1));
+  // 실거래 등기일자(rgstDate, 예 "25.12.26") → "2025-12-26". 비어 있으면 '' (미등기)
+  C.rgstDate = (s) => {
+    const m = String(s || '').trim().match(/^(\d{2,4})\.(\d{1,2})\.(\d{1,2})$/);
+    if (!m) return String(s || '').trim();
+    const y = m[1].length === 2 ? 2000 + +m[1] : +m[1];
+    return y + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0');
+  };
   C.fmtDate = (d, sep = '.') => d.getFullYear() + sep + String(d.getMonth() + 1).padStart(2, '0') + sep + String(d.getDate()).padStart(2, '0');
   C.parseDate = (s) => { const m = String(s || '').match(/(\d{4})\D?(\d{1,2})\D?(\d{1,2})/); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
 

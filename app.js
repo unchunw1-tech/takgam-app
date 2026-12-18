@@ -101,6 +101,10 @@
   // ---------- ② 사례 ----------
   const allCases = () => [...((S.cases && S.cases.list) || []), ...S.manual].map((c, i) => ({ ...c, i }));
   const numbered = () => { const L = allCases(); return S.pick.filter((i) => L[i]).map((i) => L[i]); };   // 기호 1~5
+  // 등기일자 표시 (직접 넣은 사례·예전에 저장된 사례는 정보가 없어 표시하지 않음)
+  const rgstTag = (c) => c.rgst === undefined || c.manual ? ''
+    : c.rgst ? ` <span class="muted" style="font-size:12.5px">· 등기 ${esc(c.rgst)}</span>`
+    : ' <span class="rgstNo">미등기</span>';
   function renderCases() {
     const L = allCases();
     $('caseCard').hidden = !L.length;
@@ -112,7 +116,7 @@
       const k = S.pick.indexOf(c.i);
       return `<div class="case ${k >= 0 ? 'sel' : ''}" data-i="${c.i}">
         <div class="no ${k >= 0 ? '' : 'off'}">${k >= 0 ? k + 1 : '·'}</div>
-        <div>${esc(c.date)} · ${esc(c.name)}<br><span class="muted">${C.area(c.area)}㎡ · ${C.won(c.amt / 10000)}만원 · ${C.won(c.unit)}원/㎡ ×
+        <div>${esc(c.date)} · ${esc(c.name)}${rgstTag(c)}<br><span class="muted">${C.area(c.area)}㎡ · ${C.won(c.amt / 10000)}만원 · ${C.won(c.unit)}원/㎡ ×
           <input class="fIn" data-i="${c.i}" value="${c.f.toFixed(5)}" inputmode="decimal" style="width:84px;padding:2px 4px;font-size:13px"></span></div>
         <div class="r"><span class="big">${C.won(c.adj)}</span><br><span class="muted">원/㎡</span></div>
         ${c.note ? `<details style="grid-column:2/4"><summary>시점수정 근거</summary><pre>${esc(c.note)}</pre></details>` : ''}
