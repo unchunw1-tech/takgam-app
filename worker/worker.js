@@ -9,7 +9,7 @@
 //   APP_TOKEN        (선택) 앱 설정의 '접속 암호'와 같아야 응답한다
 
 const ROUTES = {
-  data: { base: 'https://apis.data.go.kr/', allow: ['1613000/BldRgstHubService/', '1741000/StanReginCd/', '1613000/RTMSDataSvcAptTrade/'] },
+  data: { base: 'https://apis.data.go.kr/', allow: ['1613000/BldRgstHubService/', '1741000/StanReginCd/', '1613000/RTMSDataSvcAptTrade/', '1613000/RTMSDataSvcNrgTrade/'] },
   vworld: { base: 'https://api.vworld.kr/', allow: ['ned/data/getApartHousingPriceAttr'] },
   rone: { base: 'https://www.reb.or.kr/', allow: ['r-one/openapi/SttsApiTblData.do'] },
 };

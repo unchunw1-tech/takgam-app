@@ -5,6 +5,7 @@
   const BLD = 'data/1613000/BldRgstHubService';
   const REGION = 'data/1741000/StanReginCd/getStanReginCdList';
   const RTMS = 'data/1613000/RTMSDataSvcAptTrade/getRTMSDataSvcAptTrade';
+  const NRG = 'data/1613000/RTMSDataSvcNrgTrade/getRTMSDataSvcNrgTrade';   // 상업업무용 부동산 매매 (숙박·근생·업무 등)
   const RONE = 'rone/r-one/openapi/SttsApiTblData.do';
   const RONE_TBL = 'A_2024_00045';   // (월) 지역별 아파트 매매가격지수
   const VW = 'vworld/ned/data/getApartHousingPriceAttr';
@@ -234,6 +235,10 @@
     try { I = await loadIndex(sido, sgg, startDt, baseDt); } catch (e) { idxErr = e.message; }
     const regionLabel = I ? I.label.replace('@', b.regionNm.trim().split(' ')[0]) : '';
     const bp = I ? pick(I, baseDt) : null;
+    // 주용도가 아파트·공동주택이 아니면 상업업무용 실거래로 조회 (매크로와 같은 규칙)
+    const useKey = C.useKey(b.purpose);
+    const isNrg = !!useKey && useKey !== '아파트';
+    const bYear = +(b.approval || '').slice(0, 4) || 0;
     const months = [];
     for (let d = new Date(startDt.getFullYear(), startDt.getMonth(), 1); d <= new Date(baseDt.getFullYear(), baseDt.getMonth(), 1); d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) months.push(C.ym(d));
     const list = [];
@@ -242,22 +247,32 @@
     async function worker() {
       while (work.length) {
         const ym = work.shift();
-        const its = await items(RTMS, 'LAWD_CD=' + lawd + '&DEAL_YMD=' + ym, '실거래 ' + ym);
+        let its;
+        try {
+          its = await items(isNrg ? NRG : RTMS, 'LAWD_CD=' + lawd + '&DEAL_YMD=' + ym, (isNrg ? '실거래(상업업무용) ' : '실거래 ') + ym);
+        } catch (e) {
+          if (isNrg && /NOT_REGISTERED/.test(e.message)) e.message += " — 공공데이터포털에서 '국토교통부_상업업무용 부동산 매매 실거래가 자료'를 활용신청하세요.";
+          if (isNrg && /지원하지 않는 경로/.test(e.message)) e.message += ' — 중계 서버(Cloudflare Worker)에 새 worker/worker.js 를 붙여 넣고 다시 배포하세요.';
+          throw e;
+        }
         progress('실거래 조회 중 ' + ++done + '/' + months.length);
         for (const it of its) {
-          const umd = tx(it, 'umdNm');
-          if (!umd || !b.regionNm.includes(umd) || tx(it, 'jibun') !== b.jibunNo || tx(it, 'cdealType') === 'O') continue;
+          if (!matchTrade(it, b, isNrg, useKey, bYear)) continue;
           const d = new Date(+tx(it, 'dealYear'), +tx(it, 'dealMonth') - 1, +tx(it, 'dealDay'));
-          const a = +tx(it, 'excluUseAr');
+          const a = +tx(it, isNrg ? 'buildingAr' : 'excluUseAr');   // 상업업무용 집합건물은 건물면적 = 전용면적
           if (!(d > startDt && d <= baseDt && Math.abs(a - area) <= area * pct / 100 + 1e-6)) continue;
           const amt = +tx(it, 'dealAmount').replace(/,/g, '') * 10000;
           const tp = I ? pick(I, d) : null;
           const f = tp ? C.round(bp.v / tp.v, 5) : 1;
           const unit = C.round(amt / a, 0);
+          const fl = tx(it, 'floor'), dongA = isNrg ? '' : tx(it, 'aptDong');
+          const rg = tx(it, 'rgstDate');
           list.push({
-            date: C.fmtDate(d, '-'), dong: tx(it, 'aptDong'), floor: tx(it, 'floor'), area: a, amt, unit, f, adj: C.round(unit * f, 0),
-            name: (C.aptName(tx(it, 'aptNm')) + ' ' + (tx(it, 'aptDong') ? tx(it, 'aptDong') + '동 ' : '') + tx(it, 'floor') + '층').trim(),
-            rgst: C.rgstDate(tx(it, 'rgstDate')),   // 등기일자. '' 이면 미등기
+            date: C.fmtDate(d, '-'), dong: dongA, floor: fl, area: a, amt, unit, f, adj: C.round(unit * f, 0),
+            name: ((isNrg ? nrgName(it, b) : C.aptName(tx(it, 'aptNm'))) + ' ' + (dongA ? dongA + '동 ' : '') + (fl ? fl + '층' : '')).trim(),
+            // 등기일자. '' 이면 미등기. 상업업무용은 등기일자를 주지 않아 표시하지 않음(undefined)
+            rgst: isNrg && !rg ? undefined : C.rgstDate(rg),
+            jibun: isNrg ? tx(it, 'jibun') : b.jibunNo,
             idxT: tp ? tp.v : null, idxB: bp ? bp.v : null,
             note: tp ? indexNote(regionLabel, d, baseDt, tp, bp, f) : '',
           });
@@ -268,9 +283,32 @@
     list.sort((x, y) => x.adj - y.adj || x.date.localeCompare(y.date));
     return {
       list, idxErr, regionLabel,
-      summary: { start: C.fmtDate(new Date(startDt.getTime() + 864e5)), base: C.fmtDate(baseDt), yrs, pct, baseIdx: bp ? C.ymText(bp.use) + ' ' + bp.v.toFixed(1) : '' },
+      summary: {
+        start: C.fmtDate(new Date(startDt.getTime() + 864e5)), base: C.fmtDate(baseDt), yrs, pct, baseIdx: bp ? C.ymText(bp.use) + ' ' + bp.v.toFixed(1) : '',
+        kind: isNrg ? '상업업무용 · ' + useKey + (bYear ? ' · 건축 ' + bYear + '년' : '') : '',
+      },
     };
   };
+
+  // 실거래 1건이 대상 조건에 맞는지 (같은 법정동, 지번, 해제 거래 제외 / 상업업무용은 집합·용도·건축년도까지)
+  function matchTrade(it, b, isNrg, useKey, bYear) {
+    const umd = tx(it, 'umdNm');
+    if (!umd || !b.regionNm.includes(umd) || tx(it, 'cdealType') === 'O') return false;
+    if (!isNrg) return tx(it, 'jibun') === b.jibunNo;
+    if (tx(it, 'buildingType') !== '집합') return false;
+    if (!C.jibunMatch(tx(it, 'jibun'), b.jibunNo)) return false;
+    const u = tx(it, 'buildingUse');
+    if (u && useKey && !u.includes(useKey) && !useKey.includes(u)) return false;
+    const by = +tx(it, 'buildYear') || 0;   // 비어 있는 거래가 많아 비어 있으면 통과
+    return !(bYear && by && by !== bYear);
+  }
+
+  // 상업업무용 사례명: 지번이 대상과 같으면 대상 건물명, 가려진 지번(예 1***)이면 용도·건축년도
+  function nrgName(it, b) {
+    if (tx(it, 'jibun') === b.jibunNo && b.complex) return b.complex;
+    const yr = tx(it, 'buildYear');
+    return tx(it, 'buildingUse') + (yr ? '(' + yr + '년)' : '') + ' (지번 가려짐)';
+  }
 
   function indexNote(label, dealDt, baseDt, tp, bp, f) {
     const yy = (d) => C.fmtDate(d).slice(2);
