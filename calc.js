@@ -88,6 +88,20 @@
     const y = m[1].length === 2 ? 2000 + +m[1] : +m[1];
     return y + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0');
   };
+  // 주용도 → 실거래 용도 키 ("숙박시설" → "숙박", "제2종근린생활시설" → "근린생활", 아파트·공동주택 → "아파트")
+  C.useKey = (s) => {
+    s = String(s || '').replace(/，|、/g, ',').split(',')[0].trim();
+    if (!s) return '';
+    if (/아파트|주택/.test(s)) return '아파트';
+    return s.replace(/\(.*$/, '').replace(/제[12]종|시설|\s/g, '');
+  };
+  // 상업업무용 지번은 일부가 * 로 가려질 수 있음 (예 "1***") → 가려지지 않은 앞부분만 비교
+  C.jibunMatch = (api, jb) => {
+    api = String(api || '').trim();
+    if (api === jb) return true;
+    const p = api.indexOf('*');
+    return p >= 0 && jb.startsWith(api.slice(0, p));
+  };
   C.fmtDate = (d, sep = '.') => d.getFullYear() + sep + String(d.getMonth() + 1).padStart(2, '0') + sep + String(d.getDate()).padStart(2, '0');
   C.parseDate = (s) => { const m = String(s || '').match(/(\d{4})\D?(\d{1,2})\D?(\d{1,2})/); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
 

@@ -5,7 +5,7 @@ import os, sys, time, urllib.parse, urllib.request
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 ROUTES = {
-    'data': ('https://apis.data.go.kr/', ['1613000/BldRgstHubService/', '1741000/StanReginCd/', '1613000/RTMSDataSvcAptTrade/']),
+    'data': ('https://apis.data.go.kr/', ['1613000/BldRgstHubService/', '1741000/StanReginCd/', '1613000/RTMSDataSvcAptTrade/', '1613000/RTMSDataSvcNrgTrade/']),
     'vworld': ('https://api.vworld.kr/', ['ned/data/getApartHousingPriceAttr']),
     'rone': ('https://www.reb.or.kr/', ['r-one/openapi/SttsApiTblData.do']),
 }
@@ -71,6 +71,8 @@ class H(BaseHTTPRequestHandler):
             name = 'title.xml'
         elif path.endswith('getBrExposPubuseAreaInfo'):
             name = 'unit.xml'
+        elif 'NrgTrade' in path:
+            name = 'nrg_%s.xml' % q.get('DEAL_YMD', [''])[0]
         elif 'RTMS' in path:
             name = 'rtms_%s.xml' % q.get('DEAL_YMD', [''])[0]
         else:
