@@ -5,7 +5,8 @@
   const BLD = 'data/1613000/BldRgstHubService';
   const REGION = 'data/1741000/StanReginCd/getStanReginCdList';
   const RTMS = 'data/1613000/RTMSDataSvcAptTrade/getRTMSDataSvcAptTrade';
-  const NRG = 'data/1613000/RTMSDataSvcNrgTrade/getRTMSDataSvcNrgTrade';   // 상업업무용 부동산 매매 (숙박·근생·업무 등)
+  const NRG = 'data/1613000/RTMSDataSvcNrgTrade/getRTMSDataSvcNrgTrade';
+  const RH = 'data/1613000/RTMSDataSvcRHTrade/getRTMSDataSvcRHTrade';     // 연립다세대 매매   // 상업업무용 부동산 매매 (숙박·근생·업무 등)
   const RONE = 'rone/r-one/openapi/SttsApiTblData.do';
   // 물건 유형별 시점수정 지수 (C.indexKind 가 고름)
   const HOUSE_TBL = { 아파트: 'A_2024_00045', 연립다세대: 'A_2024_00080' };   // (월) 매매가격지수_아파트 / _연립/다세대
@@ -319,8 +320,13 @@
     const bp = I ? pick(I, baseDt) : null;
     const bc = K ? K.rateOf(...C.qOf(baseDt)) : null;
     // 주용도가 아파트·공동주택이 아니면 상업업무용 실거래로 조회 (매크로와 같은 규칙)
+    // 연립·다세대(지수 판별과 같은 규칙)는 연립다세대 매매 실거래로 조회
     const useKey = C.useKey(b.purpose);
-    const isNrg = !!useKey && useKey !== '아파트';
+    const isRh = idxKind === '연립다세대';
+    const isNrg = !isRh && !!useKey && useKey !== '아파트';
+    const src = isRh ? RH : isNrg ? NRG : RTMS;
+    const srcName = isRh ? '실거래(연립다세대) ' : isNrg ? '실거래(상업업무용) ' : '실거래 ';
+    const srcApi = isRh ? '국토교통부_연립다세대 매매 실거래가 자료' : '국토교통부_상업업무용 부동산 매매 실거래가 자료';
     const bYear = +(b.approval || '').slice(0, 4) || 0;
     const months = [];
     for (let d = new Date(startDt.getFullYear(), startDt.getMonth(), 1); d <= new Date(baseDt.getFullYear(), baseDt.getMonth(), 1); d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) months.push(C.ym(d));
@@ -332,10 +338,10 @@
         const ym = work.shift();
         let its;
         try {
-          its = await items(isNrg ? NRG : RTMS, 'LAWD_CD=' + lawd + '&DEAL_YMD=' + ym, (isNrg ? '실거래(상업업무용) ' : '실거래 ') + ym);
+          its = await items(src, 'LAWD_CD=' + lawd + '&DEAL_YMD=' + ym, srcName + ym);
         } catch (e) {
-          if (isNrg && /NOT_REGISTERED/.test(e.message)) e.message += " — 공공데이터포털에서 '국토교통부_상업업무용 부동산 매매 실거래가 자료'를 활용신청하세요.";
-          if (isNrg && /지원하지 않는 경로/.test(e.message)) e.message += ' — 중계 서버(Cloudflare Worker)에 새 worker/worker.js 를 붙여 넣고 다시 배포하세요.';
+          if ((isNrg || isRh) && /NOT_REGISTERED/.test(e.message)) e.message += " — 공공데이터포털에서 '" + srcApi + "'를 활용신청하세요(승인 후 반영까지 1~2시간 걸릴 수 있음).";
+          if ((isNrg || isRh) && /지원하지 않는 경로/.test(e.message)) e.message += ' — 중계 서버(Cloudflare Worker)에 새 worker/worker.js 를 붙여 넣고 다시 배포하세요.';
           throw e;
         }
         progress('실거래 조회 중 ' + ++done + '/' + months.length);
@@ -349,11 +355,11 @@
           const cf = K ? C.capitalFactor(d, baseDt, K.rateOf) : null;
           const f = tp ? C.round(bp.v / tp.v, 5) : cf ? cf.f : 1;
           const unit = C.round(amt / a, 0);
-          const fl = tx(it, 'floor'), dongA = isNrg ? '' : tx(it, 'aptDong');
+          const fl = tx(it, 'floor'), dongA = isNrg || isRh ? '' : tx(it, 'aptDong');
           const rg = tx(it, 'rgstDate');
           list.push({
             date: C.fmtDate(d, '-'), dong: dongA, floor: fl, area: a, amt, unit, f, adj: C.round(unit * f, 0),
-            name: ((isNrg ? nrgName(it, b) : C.aptName(tx(it, 'aptNm'))) + ' ' + (dongA ? dongA + '동 ' : '') + (fl ? fl + '층' : '')).trim(),
+            name: ((isNrg ? nrgName(it, b) : isRh ? (tx(it, 'mhouseNm') || b.complex || '연립다세대') : C.aptName(tx(it, 'aptNm'))) + ' ' + (dongA ? dongA + '동 ' : '') + (fl ? fl + '층' : '')).trim(),
             // 등기일자. '' 이면 미등기. 상업업무용은 등기일자를 주지 않아 표시하지 않음(undefined)
             rgst: isNrg && !rg ? undefined : C.rgstDate(rg),
             jibun: isNrg ? tx(it, 'jibun') : b.jibunNo,
@@ -370,7 +376,7 @@
       summary: {
         start: C.fmtDate(new Date(startDt.getTime() + 864e5)), base: C.fmtDate(baseDt), yrs, pct, idxName: IDX_NAME[idxKind] || '',
         baseIdx: bp ? C.ymText(bp.use) + ' ' + bp.v.toFixed(1) : bc ? C.qText(...bc.src) + ' ' + bc.r.toFixed(2) + '%' : '',
-        kind: isNrg ? '상업업무용 · ' + useKey + (bYear ? ' · 건축 ' + bYear + '년' : '') : '',
+        kind: isNrg ? '상업업무용 · ' + useKey + (bYear ? ' · 건축 ' + bYear + '년' : '') : isRh ? '연립다세대 실거래' : '',
       },
     };
   };
