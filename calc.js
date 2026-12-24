@@ -95,6 +95,52 @@
     if (/아파트|주택/.test(s)) return '아파트';
     return s.replace(/\(.*$/, '').replace(/제[12]종|시설|\s/g, '');
   };
+  // 시점수정에 쓸 지수 종류. 전유부 용도를 먼저 보고, 없으면 표제부 용도를 본다.
+  // '아파트' | '연립다세대' → 매매가격지수(월), '집합상가' | '오피스' → 임대동향 자본수익률(분기). 모르면 ''
+  C.indexKind = (...groups) => {
+    for (const g0 of groups) {
+      const s = [].concat(g0).filter(Boolean).join(',');
+      if (!s) continue;
+      if (/지식산업센터|아파트형\s*공장/.test(s)) return '오피스';
+      if (/아파트/.test(s)) return '아파트';
+      if (/연립|다세대/.test(s)) return '연립다세대';
+      if (/근린생활|판매시설|상가|소매점|음식점/.test(s)) return '집합상가';
+    }
+    return '';
+  };
+  // 분기 (년, 분기) 도구
+  C.qOf = (d) => [d.getFullYear(), Math.floor(d.getMonth() / 3) + 1];
+  C.qKey = (y, q) => y * 10 + q;
+  C.qStart = (y, q) => new Date(y, 3 * q - 3, 1);
+  C.qEnd = (y, q) => new Date(y, 3 * q, 0);
+  C.qNext = (y, q) => (q < 4 ? [y, q + 1] : [y + 1, 1]);
+  C.qPrev = (y, q) => (q > 1 ? [y, q - 1] : [y - 1, 4]);
+  C.qText = (y, q) => y + '년 ' + String(q).padStart(2, '0') + '분기';
+  const DAY = 864e5;
+  const days = (a, b) => Math.round((Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) - Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) / DAY);
+  // 분기 통계는 분기 끝 다음 달 25일 발표된 것으로 본다
+  C.qPublished = (y, q, asof) => new Date(y, 3 * q, 25) <= asof;
+  // 자본수익률(분기, %) 일할 누적. rateOf(y,q) → { r: 소수 2자리 %, src: [y,q] } (src 는 실제 쓴 분기)
+  // 거래일·기준시점일을 모두 넣어 일수를 센다. 돌려줌: { f, terms[], rows[] }
+  C.capitalFactor = (deal, base, rateOf) => {
+    let v = 1;
+    const terms = [], rows = [];
+    let [y, q] = C.qOf(deal);
+    const end = C.qKey(...C.qOf(base));
+    while (C.qKey(y, q) <= end) {
+      const s = C.qStart(y, q), e = C.qEnd(y, q);
+      const dim = days(s, e) + 1;
+      const a = deal > s ? deal : s, b = base < e ? base : e;
+      const n = days(a, b) + 1;
+      const { r, src, reg } = rateOf(y, q);
+      v *= 1 + r / 100 * n / dim;
+      const rr = +(Math.abs(r) / 100).toFixed(6);
+      terms.push('(1' + (r < 0 ? '-' : '+') + rr + (n !== dim ? '*' + n + '/' + dim : '') + ')');
+      rows.push({ y, q, r, src, reg, n, dim });
+      [y, q] = C.qNext(y, q);
+    }
+    return { f: C.round(v, 5), terms, rows };
+  };
   // 상업업무용 지번은 일부가 * 로 가려질 수 있음 (예 "1***") → 가려지지 않은 앞부분만 비교
   C.jibunMatch = (api, jb) => {
     api = String(api || '').trim();

@@ -110,8 +110,8 @@
     $('caseCard').hidden = !L.length;
     const sm = S.cases && S.cases.summary;
     $('caseSummary').textContent = sm ? (sm.kind ? `[${sm.kind}] ` : '') + `기간 ${sm.start} ~ ${sm.base} (${sm.yrs}년), 면적 ±${sm.pct}% · ${S.cases.list.length}건` +
-      (sm.baseIdx ? ` · 지수 ${S.cases.regionLabel}, 기준시점 적용 ${sm.baseIdx}` : '') : '';
-    $('errCases').textContent = S.cases && S.cases.idxErr ? '시점수정 지수를 가져오지 못해 1.00000으로 두었습니다: ' + S.cases.idxErr : '';
+      (sm.baseIdx ? ` · ${sm.idxName || '지수'} ${S.cases.regionLabel}, 기준시점 적용 ${sm.baseIdx}` : '') : '';
+    $('errCases').textContent = S.cases && S.cases.idxErr ? '시점수정치를 1.00000으로 두었습니다: ' + S.cases.idxErr : '';
     $('caseList').innerHTML = L.map((c) => {
       const k = S.pick.indexOf(c.i);
       return `<div class="case ${k >= 0 ? 'sel' : ''}" data-i="${c.i}">

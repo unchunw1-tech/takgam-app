@@ -7,7 +7,19 @@
   const RTMS = 'data/1613000/RTMSDataSvcAptTrade/getRTMSDataSvcAptTrade';
   const NRG = 'data/1613000/RTMSDataSvcNrgTrade/getRTMSDataSvcNrgTrade';   // 상업업무용 부동산 매매 (숙박·근생·업무 등)
   const RONE = 'rone/r-one/openapi/SttsApiTblData.do';
-  const RONE_TBL = 'A_2024_00045';   // (월) 지역별 아파트 매매가격지수
+  // 물건 유형별 시점수정 지수 (C.indexKind 가 고름)
+  const HOUSE_TBL = { 아파트: 'A_2024_00045', 연립다세대: 'A_2024_00080' };   // (월) 매매가격지수_아파트 / _연립/다세대
+  // 임대동향 수익률(분기)_집합 상가 / _오피스. 상권 개편 때마다 표가 새로 생긴다 → [시작년, 시작분기, 통계표ID]
+  // R-ONE 에 새 표('임대동향 수익률(분기)(20xx년x분기~)_…')가 생기면 여기에 한 줄 더한다.
+  const CAP_TBL = {
+    집합상가: [[2013, 1, 'A_2024_00349'], [2017, 1, 'A_2024_00353'], [2019, 1, 'A_2024_00357'], [2020, 1, 'A_2024_00361'],
+      [2021, 1, 'A_2024_00365'], [2022, 1, 'A_2024_00369'], [2024, 3, 'T246393134978815'], [2026, 3, 'T265693143819594']],
+    오피스: [[2013, 1, 'A_2024_00346'], [2017, 1, 'A_2024_00350'], [2019, 1, 'A_2024_00354'], [2020, 1, 'A_2024_00358'],
+      [2021, 1, 'A_2024_00362'], [2022, 1, 'A_2024_00366'], [2024, 3, 'T245883135037859'], [2026, 3, 'T266013143663322']],
+  };
+  const CAP_ITM = '100003';   // 자본수익률
+  const IDX_NAME = { 아파트: '아파트 매매가격지수', 연립다세대: '연립다세대 매매가격지수', 집합상가: '집합상가 자본수익률', 오피스: '오피스 자본수익률' };
+  A.IDX_NAME = IDX_NAME;
   const VW = 'vworld/ned/data/getApartHousingPriceAttr';
 
   A.log = [];
@@ -118,11 +130,11 @@
     const q = bldQs(pnu);
     let its = await items(BLD + '/getBrExposPubuseAreaInfo', q + '&hoNm=' + enc(ho), '전유공용 ' + ho);
     if (!its.length) its = await items(BLD + '/getBrExposPubuseAreaInfo', q + '&hoNm=' + enc(ho + '호'), '전유공용 ' + ho + '호');
-    let ex = 0, pub = 0, etc = 0, flr = '', hoNm = '', dongNm = '';
+    let ex = 0, pub = 0, etc = 0, flr = '', hoNm = '', dongNm = '', purp = '';
     for (const it of its) {
       if (C.dongMatch(tx(it, 'dongNm'), dong) && tx(it, 'exposPubuseGbCdNm') === '전유') {
         ex += +tx(it, 'area') || 0;
-        if (!flr) { flr = tx(it, 'flrNoNm'); hoNm = tx(it, 'hoNm'); dongNm = tx(it, 'dongNm'); }
+        if (!flr) { flr = tx(it, 'flrNoNm'); hoNm = tx(it, 'hoNm'); dongNm = tx(it, 'dongNm'); purp = [tx(it, 'mainPurpsCdNm'), tx(it, 'etcPurps')].filter(Boolean).join(','); }
       }
     }
     if (!ex) throw new Error('전유부에서 ' + dong + ' ' + ho + '호를 찾지 못했습니다.');
@@ -138,6 +150,7 @@
       excl: C.round(ex, 4), common: C.round(pub, 4), etcCommon: C.round(etc, 4),
       price: await housePrice(pnu, dongNm, hoNm),
       dongNm, hoTxt,
+      purpose: purp,   // 전유부 용도 (시점수정 지수 고를 때 씀)
     };
   }
 
@@ -186,6 +199,7 @@
       approval: /^\d{8}$/.test(apr) ? apr.slice(0, 4) + '-' + apr.slice(4, 6) + '-' + apr.slice(6) : '',
       struct: (tx(title, 'etcStrct') || tx(title, 'strctCdNm')) + (roof ? ' ' + roof : ''),
       purpose: purp,
+      purposeAll: [tx(title, 'mainPurpsCdNm'), tx(title, 'etcPurps')].filter(Boolean).join(','),   // 표제부 주용도+기타용도
       floors: '지상' + (+tx(title, 'grndFlrCnt') || 0) + '층',
       households: [dongNm, purp, hh ? hh + '세대' : hc ? hc + '호' : ''].filter(Boolean).join(' '),
       estJibun: C.shortSido(jibun), estRoad: C.roadShort(road),
@@ -193,26 +207,43 @@
     };
   };
 
-  // 지수 (LoadPriceIndex)
-  async function loadIndex(sido, sgg, startDt, baseDt) {
+  // 지수 (LoadPriceIndex). kind: '아파트' | '연립다세대'
+  // 지역은 아파트 표에서 구 → 시 → 시도 순으로 찾는다. 연립다세대 표는 권역까지만 있어서
+  // 아파트 표에서 찾은 경로(예 서울>강남지역>동남권>서초구)의 가장 긴 앞부분을 연립다세대 표에서 고른다.
+  async function loadIndex(kind, sido, sgg, startDt, baseDt) {
+    const tbl = HOUSE_TBL[kind], name = IDX_NAME[kind];
     const ym1 = C.ym(baseDt), ym0 = C.ym(new Date(baseDt.getFullYear(), baseDt.getMonth() - 3, 1));
-    let doc = await getXml(RONE, 'Type=xml&STATBL_ID=' + RONE_TBL + '&DTACYCLE_CD=MM&START_WRTTIME=' + ym0 + '&END_WRTTIME=' + ym1 + '&pIndex=1&pSize=1000', '매매가격지수 지역목록');
+    const listQs = (t) => 'Type=xml&STATBL_ID=' + t + '&DTACYCLE_CD=MM&START_WRTTIME=' + ym0 + '&END_WRTTIME=' + ym1 + '&pIndex=1&pSize=1000';
+    let doc = await getXml(RONE, listQs(HOUSE_TBL.아파트), '아파트 매매가격지수 지역목록');
     const p = sgg.lastIndexOf(' ');
     const si = p > 0 ? sgg.slice(0, p) : '', lastGu = p > 0 ? sgg.slice(p + 1) : sgg;
-    let cid = '', cidSi = '', cidSido = '', label = '';
+    let hit = null, hitSi = null, hitSido = null;
     for (const rw of doc.getElementsByTagName('row')) {
       const nm = tx(rw, 'CLS_NM'), full = tx(rw, 'CLS_FULLNM');
+      const r = { cid: tx(rw, 'CLS_ID'), full };
       if (full.startsWith(sido)) {
-        if (nm === lastGu && (!si || full.includes(si))) { cid = tx(rw, 'CLS_ID'); label = '@ ' + sgg; }
-        if (si && nm === si && !cidSi) cidSi = tx(rw, 'CLS_ID');
-        if (full === sido && !cidSido) cidSido = tx(rw, 'CLS_ID');
+        if (nm === lastGu && (!si || full.includes(si))) hit = { ...r, label: '@ ' + sgg };
+        if (si && nm === si && !hitSi) hitSi = { ...r, label: '@ ' + si };
+        if (full === sido && !hitSido) hitSido = { ...r, label: '@' };
       }
     }
-    if (!cid && cidSi) { cid = cidSi; label = '@ ' + si; }
-    if (!cid && cidSido) { cid = cidSido; label = '@'; }
-    if (!cid) throw new Error("매매가격지수에서 '" + sido + ' ' + sgg + "' 지역을 찾지 못했습니다.");
-    doc = await getXml(RONE, 'Type=xml&STATBL_ID=' + RONE_TBL + '&DTACYCLE_CD=MM&CLS_ID=' + cid + '&START_WRTTIME=' +
-      C.ym(new Date(startDt.getFullYear(), startDt.getMonth() - 3, 1)) + '&END_WRTTIME=' + ym1 + '&pIndex=1&pSize=200', '매매가격지수 ' + label);
+    hit = hit || hitSi || hitSido;
+    if (!hit) throw new Error(name + "에서 '" + sido + ' ' + sgg + "' 지역을 찾지 못했습니다.");
+    let { cid, label } = hit;
+    if (kind !== '아파트') {
+      doc = await getXml(RONE, listQs(tbl), name + ' 지역목록');
+      const have = {};
+      for (const rw of doc.getElementsByTagName('row')) have[tx(rw, 'CLS_FULLNM')] = tx(rw, 'CLS_ID');
+      const parts = hit.full.split('>');
+      cid = '';
+      for (let n = parts.length; n >= 1 && !cid; n--) {
+        const pre = parts.slice(0, n).join('>');
+        if (have[pre]) { cid = have[pre]; label = n > 1 ? '@ ' + parts.slice(1, n).join(' ') : '@'; }
+      }
+      if (!cid) throw new Error(name + "에서 '" + hit.full + "' 지역을 찾지 못했습니다.");
+    }
+    doc = await getXml(RONE, 'Type=xml&STATBL_ID=' + tbl + '&DTACYCLE_CD=MM&CLS_ID=' + cid + '&START_WRTTIME=' +
+      C.ym(new Date(startDt.getFullYear(), startDt.getMonth() - 3, 1)) + '&END_WRTTIME=' + ym1 + '&pIndex=1&pSize=200', name + ' ' + label);
     const idx = {};
     let latest = '';
     for (const rw of doc.getElementsByTagName('row')) {
@@ -220,9 +251,51 @@
       idx[k] = C.round(+tx(rw, 'DTA_VAL'), 1);
       if (k > latest) latest = k;
     }
-    if (!latest) throw new Error('매매가격지수 자료가 없습니다: ' + label);
+    if (!latest) throw new Error(name + ' 자료가 없습니다: ' + label);
     return { idx, latest, label };
   }
+
+  // 임대동향 자본수익률(분기). kind: '집합상가' | '오피스'. 지역은 시도 단위(상권은 주소로 알 수 없음), 없으면 전국.
+  // 돌려줌: { rates: {분기키: {지역: %}}, region, rateOf(y,q,base) }
+  async function loadCapital(kind, sido, startDt, baseDt) {
+    const name = IDX_NAME[kind];
+    const tbls = CAP_TBL[kind];
+    const from = C.qKey(...C.qPrev(...C.qPrev(...C.qOf(startDt)))), to = C.qKey(...C.qOf(baseDt));
+    const rates = {};
+    for (let i = 0; i < tbls.length; i++) {
+      const s = C.qKey(tbls[i][0], tbls[i][1]), e = i + 1 < tbls.length ? C.qKey(tbls[i + 1][0], tbls[i + 1][1]) - 1 : 99999;
+      if (e < from || s > to) continue;
+      for (let pg = 1; pg <= 10; pg++) {
+        const doc = await getXml(RONE, 'Type=xml&STATBL_ID=' + tbls[i][2] + '&DTACYCLE_CD=QY&ITM_ID=' + CAP_ITM + '&pIndex=' + pg + '&pSize=1000', name + ' ' + tbls[i][2] + ' ' + pg);
+        const rows = [...doc.getElementsByTagName('row')];
+        for (const rw of rows) {
+          const full = tx(rw, 'CLS_FULLNM');
+          if (full.includes('>') || tx(rw, 'ITM_NM') !== '자본수익률') continue;   // 시도·전국만
+          const w = tx(rw, 'WRTTIME_IDTFR_ID');
+          const k = C.qKey(+w.slice(0, 4), +w.slice(4));
+          (rates[k] = rates[k] || {})[full] = C.round(+tx(rw, 'DTA_VAL'), 2);
+        }
+        if (!rows.length || pg * 1000 >= (+tx(doc, 'list_total_count') || 0)) break;
+      }
+    }
+    // 시도 이름: '광주' 는 2026년3분기~ 표에서 '전남광주' 처럼 합쳐 나오기도 함
+    const regOf = (tbl) => tbl ? Object.keys(tbl).find((n) => n === sido) || Object.keys(tbl).find((n) => n !== '전국' && n.includes(sido)) || '' : '';
+    const have = (y, q) => !!rates[C.qKey(y, q)];
+    let last = C.qOf(baseDt);
+    for (let i = 0; !(C.qPublished(...last, baseDt) && have(...last)); i++) {
+      if (i > 12) throw new Error(name + ': 기준시점 무렵 발표된 자료가 없습니다.');
+      last = C.qPrev(...last);
+    }
+    const rateOf = (y, q) => {
+      const src = C.qPublished(y, q, baseDt) && have(y, q) ? [y, q] : last;
+      const tbl = rates[C.qKey(...src)];
+      const reg = regOf(tbl) || (tbl && tbl['전국'] !== undefined ? '전국' : '');
+      if (!reg) throw new Error(name + ': ' + C.qText(...src) + ' ' + sido + ' 자료가 없습니다.');
+      return { r: tbl[reg], src, reg };
+    };
+    return { rateOf, last, region: regOf(rates[C.qKey(...last)]) || '전국' };
+  }
+
   const pick = (I, d) => { const want = C.prevYm(d); const use = I.idx[want] !== undefined ? want : I.latest; return { want, use, v: I.idx[use] }; };
 
   // 실거래 사례 (FetchTradeCases)
@@ -230,11 +303,21 @@
     const startDt = new Date(baseDt.getFullYear() - yrs, baseDt.getMonth(), baseDt.getDate());
     const lawd = b.pnu.slice(0, 5);
     const { sido, sgg } = C.splitSidoSgg(b.regionNm);
-    let I = null, idxErr = '';
-    progress('매매가격지수 조회 중');
-    try { I = await loadIndex(sido, sgg, startDt, baseDt); } catch (e) { idxErr = e.message; }
-    const regionLabel = I ? I.label.replace('@', b.regionNm.trim().split(' ')[0]) : '';
+    // 물건 유형 → 지수 (전유부 용도 우선, 없으면 표제부). 판별 못 하면 시점수정치 1.00000 + 안내(직접 입력)
+    const idxKind = C.indexKind((b.units || []).map((u) => u.purpose), b.purposeAll, b.purpose);
+    const isCap = idxKind === '집합상가' || idxKind === '오피스';
+    let I = null, K = null, idxErr = '';
+    if (!idxKind) idxErr = "물건 유형을 판별하지 못했습니다(주용도 '" + (b.purposeAll || b.purpose || '없음') + "'). 아파트·연립다세대·집합상가·지식산업센터만 자동으로 계산합니다. 사례마다 시점수정치를 직접 넣어 주세요.";
+    else {
+      progress(IDX_NAME[idxKind] + ' 조회 중');
+      try {
+        if (isCap) K = await loadCapital(idxKind, sido, startDt, baseDt);
+        else I = await loadIndex(idxKind, sido, sgg, startDt, baseDt);
+      } catch (e) { idxErr = e.message; }
+    }
+    const regionLabel = I ? I.label.replace('@', b.regionNm.trim().split(' ')[0]) : K ? K.region : '';
     const bp = I ? pick(I, baseDt) : null;
+    const bc = K ? K.rateOf(...C.qOf(baseDt)) : null;
     // 주용도가 아파트·공동주택이 아니면 상업업무용 실거래로 조회 (매크로와 같은 규칙)
     const useKey = C.useKey(b.purpose);
     const isNrg = !!useKey && useKey !== '아파트';
@@ -263,7 +346,8 @@
           if (!(d > startDt && d <= baseDt && Math.abs(a - area) <= area * pct / 100 + 1e-6)) continue;
           const amt = +tx(it, 'dealAmount').replace(/,/g, '') * 10000;
           const tp = I ? pick(I, d) : null;
-          const f = tp ? C.round(bp.v / tp.v, 5) : 1;
+          const cf = K ? C.capitalFactor(d, baseDt, K.rateOf) : null;
+          const f = tp ? C.round(bp.v / tp.v, 5) : cf ? cf.f : 1;
           const unit = C.round(amt / a, 0);
           const fl = tx(it, 'floor'), dongA = isNrg ? '' : tx(it, 'aptDong');
           const rg = tx(it, 'rgstDate');
@@ -274,7 +358,7 @@
             rgst: isNrg && !rg ? undefined : C.rgstDate(rg),
             jibun: isNrg ? tx(it, 'jibun') : b.jibunNo,
             idxT: tp ? tp.v : null, idxB: bp ? bp.v : null,
-            note: tp ? indexNote(regionLabel, d, baseDt, tp, bp, f) : '',
+            note: tp ? indexNote(idxKind, regionLabel, d, baseDt, tp, bp, f) : cf ? capitalNote(idxKind, d, baseDt, cf) : '',
           });
         }
       }
@@ -282,9 +366,10 @@
     await Promise.all([worker(), worker(), worker()]);
     list.sort((x, y) => x.adj - y.adj || x.date.localeCompare(y.date));
     return {
-      list, idxErr, regionLabel,
+      list, idxErr, regionLabel, idxKind,
       summary: {
-        start: C.fmtDate(new Date(startDt.getTime() + 864e5)), base: C.fmtDate(baseDt), yrs, pct, baseIdx: bp ? C.ymText(bp.use) + ' ' + bp.v.toFixed(1) : '',
+        start: C.fmtDate(new Date(startDt.getTime() + 864e5)), base: C.fmtDate(baseDt), yrs, pct, idxName: IDX_NAME[idxKind] || '',
+        baseIdx: bp ? C.ymText(bp.use) + ' ' + bp.v.toFixed(1) : bc ? C.qText(...bc.src) + ' ' + bc.r.toFixed(2) + '%' : '',
         kind: isNrg ? '상업업무용 · ' + useKey + (bYear ? ' · 건축 ' + bYear + '년' : '') : '',
       },
     };
@@ -310,15 +395,29 @@
     return tx(it, 'buildingUse') + (yr ? '(' + yr + '년)' : '') + ' (지번 가려짐)';
   }
 
-  function indexNote(label, dealDt, baseDt, tp, bp, f) {
+  function indexNote(kind, label, dealDt, baseDt, tp, bp, f) {
     const yy = (d) => C.fmtDate(d).slice(2);
-    let s = '아파트\n지역 :' + label + '(' + yy(dealDt) + '~' + yy(baseDt) + ')\n\n';
+    let s = kind + '\n지역 :' + label + '(' + yy(dealDt) + '~' + yy(baseDt) + ')\n\n';
     s += '거래시점 : ' + C.fmtDate(dealDt) + ', ' + C.ymText(tp.use) + ' 지수를 적용 함\n';
     s += bp.want === bp.use ? '기준시점 : ' + C.fmtDate(baseDt) + ', ' + C.ymText(bp.use) + ' 지수를 적용함\n'
       : '기준시점 : ' + C.fmtDate(baseDt) + ', ' + C.ymText(bp.want) + ' 지수를 적용하여야 하나 발표이전 이므로 ' + C.ymText(bp.use) + ' 지수를 적용함\n';
     s += ' ' + C.fmtDate(dealDt) + ' 매매 가격지수 (적용:' + C.ymText(tp.use) + ') : ' + tp.v.toFixed(1) + '\n';
     s += ' ' + C.fmtDate(baseDt) + ' 매매 가격지수 (적용:' + C.ymText(bp.use) + ') : ' + bp.v.toFixed(1) + '\n';
     s += ' 시점수정치 : ' + bp.v.toFixed(1) + '/' + tp.v.toFixed(1) + '≒' + f.toFixed(5);
+    return s;
+  }
+
+  function capitalNote(kind, dealDt, baseDt, cf) {
+    const yy = (d) => C.fmtDate(d).slice(2);
+    const regs = [...new Set(cf.rows.map((x) => x.reg))].join(', ');
+    let s = IDX_NAME[kind] + ' (임대동향 수익률, 분기)\n지역 :' + regs + '(' + yy(dealDt) + '~' + yy(baseDt) + ')\n\n';
+    s += '거래시점 : ' + C.fmtDate(dealDt) + ', 기준시점 : ' + C.fmtDate(baseDt) + ' (분기 일수를 거래일·기준시점일 포함해 일할)\n';
+    for (const x of cf.rows) {
+      const same = x.src[0] === x.y && x.src[1] === x.q;
+      s += ' ' + C.qText(x.y, x.q) + ' : ' + x.r.toFixed(2) + '%' + (x.n !== x.dim ? ' (' + x.n + '/' + x.dim + '일)' : '') +
+        (same ? '' : ' — 발표이전 이므로 ' + C.qText(...x.src) + ' 자료를 적용함') + '\n';
+    }
+    s += ' 시점수정치 : ' + cf.terms.join('*') + '≒' + cf.f.toFixed(5);
     return s;
   }
 
